@@ -1,0 +1,129 @@
+# Snitch
+
+A small macOS menu-bar app for area screenshots: press a shortcut, drag out an
+area, and the capture opens in an editor where you can mark it up, rename it,
+pick a format and drag it straight into another app.
+
+Requires macOS 26 or newer.
+
+## What it does
+
+- **Area capture** with a crosshair overlay and live size readout (default `⇧⌘5`).
+- **Timed capture** of the selected area (default `⇧⌘6`, or press `T` while
+  selecting to cycle off / 3 / 5 / 10 seconds). The area stays outlined during
+  the countdown and you can keep using the screen underneath.
+- **Editor** that opens after every capture:
+  arrow, freehand, rectangle, circle, text, pixelate and crop; eight colours
+  and three stroke sizes; select, move, restyle and delete; undo and redo.
+- **Rename** the capture and choose **PNG, JPG, HEIC or TIFF** in the bottom bar.
+- **Drag me** handle: drag the finished picture into any app or folder.
+- **Copy** (`⌘C`) and **Save as** (`⌘S`); new captures are also copied to the
+  clipboard automatically (can be turned off).
+- **Recent captures** strip. Captures are temporary: they live in
+  `~/Library/Caches/com.tonevim.Snitch` and are pruned automatically.
+
+Snitch has no Dock icon while idle and does no background work; it only wakes
+up when you press the shortcut.
+
+### Editor keys
+
+| Key | Tool | Key | Action |
+| --- | --- | --- | --- |
+| `V` | Select & move | `⌫` | Delete selected |
+| `A` | Arrow | `⌘Z` / `⇧⌘Z` | Undo / redo |
+| `P` | Freehand | `↩` | Apply crop |
+| `R` | Rectangle | `esc` | Cancel crop / deselect |
+| `O` | Circle | `⇧` while drawing | Square, circle, 45° arrows |
+| `T` | Text | double-click text | Edit it |
+| `B` | Pixelate | `⌘N` | New capture |
+| `C` | Crop | | |
+
+## Install from source
+
+You need Xcode 26 or its command-line tools.
+
+```bash
+git clone <this repo> && cd Snitch
+./scripts/build.sh --install
+```
+
+This builds `Snitch.app`, signs it, copies it to `/Applications` and starts it.
+The first capture asks for **Screen Recording** permission (System Settings →
+Privacy & Security → Screen & System Audio Recording), which macOS requires of
+every screenshot app. macOS may ask you to confirm it again from time to time.
+
+### Using a mouse button
+
+Point the button at Snitch's capture shortcut in your mouse tool (for example
+Mac Mouse Fix → Buttons → *Keyboard Shortcut* → `⇧⌘5`). Change the shortcut
+under **Settings…** in the menu-bar menu. If another app such as Skitch or the
+macOS screenshot toolbar already uses the same shortcut, quit it or pick a
+different one.
+
+### Scripting
+
+Snitch answers `snitch://` links, so anything that can open a URL can drive it:
+
+```bash
+open "snitch://capture"                       # start an area selection
+open "snitch://timed?seconds=5"               # timed selection
+open "snitch://capture?rect=100,100,800,600"  # capture a fixed rectangle
+open "snitch://last"                          # reopen the last capture
+```
+
+## Signing and sharing
+
+macOS ties the Screen Recording permission to the app's code signature, so
+`build.sh` signs every build with the same free, self-signed identity
+(`Snitch Dev`). `scripts/make-cert.sh` creates it on first run in its own
+keychain file, `~/Library/Keychains/snitch-signing.keychain-db`; your login
+keychain is not touched. Keep that file if you hand out builds: an app signed
+with a new identity has to be granted permission again.
+
+Ways to share Snitch:
+
+1. **Build from source** (above). Nothing is downloaded as an app, so
+   Gatekeeper never gets involved.
+2. **Zip without a paid account.** `./scripts/build.sh --universal --zip` makes
+   `build/Snitch.zip`. A copy downloaded with a browser is quarantined, and
+   because it is not notarized macOS will refuse to open it until the user
+   allows it under System Settings → Privacy & Security, or runs
+   `xattr -dr com.apple.quarantine /Applications/Snitch.app`.
+3. **Notarized build** (needs the paid Apple Developer Program). Sign with
+   your Developer ID and notarize; then it opens with a double-click anywhere:
+
+   ```bash
+   SNITCH_SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" ./scripts/build.sh --universal --zip
+   xcrun notarytool submit build/Snitch.zip --keychain-profile "<profile>" --wait
+   xcrun stapler staple build/Snitch.app
+   ```
+
+## Development
+
+```bash
+swift build                                   # compile
+./scripts/build.sh --install                  # build, sign, install, relaunch
+.build/release/Snitch --render-test /tmp/t.png   # draw every annotation type and check exports
+.build/release/Snitch --ui-snapshot /tmp/ui.png  # picture of the editor on sample data
+swift scripts/make-icon.swift                 # regenerate the app icon
+```
+
+| File | What it holds |
+| --- | --- |
+| `AppDelegate.swift` | Menu-bar item, shortcuts, capture flow, windows |
+| `SelectionOverlay.swift` | Area selection overlay and timed-capture countdown |
+| `ScreenCapture.swift` | Permission check and the ScreenCaptureKit call |
+| `CanvasView.swift` | Drawing and mouse handling in the editor |
+| `Renderer.swift` | Annotation drawing, hit-testing, export encoding |
+| `EditorModel.swift` | Open capture, undo, crop, export, clipboard |
+| `EditorView.swift` | SwiftUI chrome: tools, name/format bar, drag handle |
+| `CaptureStore.swift` | Recent captures on disk |
+| `HotKey.swift`, `Prefs.swift`, `SettingsView.swift` | Shortcuts and settings |
+
+## Uninstall
+
+```bash
+rm -rf /Applications/Snitch.app ~/Library/Caches/com.tonevim.Snitch
+defaults delete com.tonevim.Snitch
+rm ~/Library/Keychains/snitch-signing.keychain-db   # the signing identity
+```
