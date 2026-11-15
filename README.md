@@ -4,7 +4,25 @@ A small macOS menu-bar app for area screenshots: press a shortcut, drag out an
 area, and the capture opens in an editor where you can mark it up, rename it,
 pick a format and drag it straight into another app.
 
-Requires macOS 26 or newer.
+## Requirements
+
+- macOS 26 or newer on an Apple silicon or Intel Mac.
+- Screen & System Audio Recording permission to capture the screen.
+- Xcode 26 or its command-line tools only if building from source.
+
+## Download and install
+
+1. Download **Snitch.zip** from the [latest release](https://github.com/To-nevim/Snitch/releases/latest).
+2. Open the ZIP file and drag **Snitch.app** into your Applications folder.
+3. Open Snitch from Applications. Look for its icon in the menu bar.
+4. If macOS blocks the app, open **System Settings → Privacy & Security** and choose **Open Anyway**, then confirm. This build is self-signed and is not notarized by Apple.
+5. Press `⇧⌘5` or choose a capture from the menu bar. When prompted, allow Snitch under **System Settings → Privacy & Security → Screen & System Audio Recording**. Quit and reopen Snitch if macOS asks you to.
+
+## Take a screenshot
+
+Press `⇧⌘5`, drag across the area you want, and release. The screenshot opens in the editor, where you can annotate it, copy it, save it, or drag it into another app. Press Escape to cancel selection.
+
+Press `⇧⌘6` for a timed capture, or press **T** while selecting to cycle through the available delays. Open **Settings…** from the menu-bar icon to change shortcuts, colours, and other preferences. If a shortcut is already used by another app, choose a different shortcut in Settings.
 
 ## What it does
 
@@ -45,7 +63,8 @@ up when you press the shortcut.
 You need Xcode 26 or its command-line tools.
 
 ```bash
-git clone <this repo> && cd Snitch
+git clone https://github.com/To-nevim/Snitch.git
+cd Snitch
 ./scripts/build.sh --install
 ```
 
@@ -84,13 +103,11 @@ with a new identity has to be granted permission again.
 
 Ways to share Snitch:
 
-1. **Build from source** (above). Nothing is downloaded as an app, so
-   Gatekeeper never gets involved.
+1. **Build from source** using the instructions above.
 2. **Zip without a paid account.** `./scripts/build.sh --universal --zip` makes
    `build/Snitch.zip`. A copy downloaded with a browser is quarantined, and
-   because it is not notarized macOS will refuse to open it until the user
-   allows it under System Settings → Privacy & Security, or runs
-   `xattr -dr com.apple.quarantine /Applications/Snitch.app`.
+   because it is not notarized macOS may block its first launch. Allow it
+   under System Settings → Privacy & Security.
 3. **Notarized build** (needs the paid Apple Developer Program). Sign with
    your Developer ID and notarize; then it opens with a double-click anywhere:
 

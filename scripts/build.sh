@@ -29,7 +29,7 @@ IDENTITY="${SNITCH_SIGN_IDENTITY:-Snitch Dev}"
 echo "==> Compiling"
 if [[ $UNIVERSAL == 1 ]]; then
     swift build -c release --arch arm64 --arch x86_64
-    BINARY=".build/apple/Products/Release/Snitch"
+    BINARY="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/Snitch"
 else
     swift build -c release
     BINARY="$(swift build -c release --show-bin-path)/Snitch"
