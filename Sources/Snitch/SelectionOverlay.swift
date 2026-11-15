@@ -32,6 +32,8 @@ final class SelectionController {
     static let timerSteps = [0, 3, 5, 10]
 
     private(set) var timerSeconds: Int
+    private let startedTimed: Bool
+    var canOfferHoldTimer: Bool { !startedTimed && timerSeconds == 0 }
     private var panels: [OverlayPanel] = []
     private(set) var views: [SelectionView] = []
     private var finished = false
@@ -41,6 +43,7 @@ final class SelectionController {
 
     init(timerSeconds: Int, onFinish: @escaping (CGRect?, Int) -> Void) {
         self.timerSeconds = timerSeconds
+        startedTimed = timerSeconds > 0
         self.onFinish = onFinish
     }
 
@@ -75,7 +78,7 @@ final class SelectionController {
         let steps = Self.timerSteps
         let index = steps.firstIndex(of: timerSeconds) ?? 0
         timerSeconds = steps[(index + 1) % steps.count]
-        views.forEach { $0.refresh() }
+        views.forEach { $0.timerModeChanged() }
     }
 
     /// The pointer moved to another display: only one shows the reticle.
@@ -85,15 +88,22 @@ final class SelectionController {
 
     func cancel() { finish(rect: nil) }
 
-    func finish(rect: CGRect?) {
+    func startSelectionTimer() -> Bool {
+        guard !finished, let rect = views.lazy.compactMap(\.captureRect).first else { return false }
+        finish(rect: rect, delay: timerSeconds > 0 ? timerSeconds : Prefs.shared.timerSeconds)
+        return true
+    }
+
+    func finish(rect: CGRect?, delay: Int? = nil) {
         guard !finished else { return }
         finished = true
+        views.forEach { $0.resetHoldTimer() }
         panels.forEach { $0.orderOut(nil) }
         panels.removeAll()
         views.removeAll()
         PointerVisibility.giveBack()
         let callback = onFinish
-        let seconds = timerSeconds
+        let seconds = delay ?? timerSeconds
         DispatchQueue.main.async { callback(rect, seconds) }
     }
 }
@@ -281,6 +291,7 @@ final class SelectionView: NSView {
     private let reticle = CALayer()
     private let sizeLabel = PillLayer()
     private let hint = PillLayer()
+    private let holdHint = PillLayer()
 
     var hintBaseline: CGFloat = 28
     /// Where the pointer is on this display, nil while it is on another one.
@@ -289,6 +300,9 @@ final class SelectionView: NSView {
     private var current: CGPoint?
     private var appliedColor: RGBA?
     private var hintTimer = -1
+    private var holdWork: DispatchWorkItem?
+    private var holdAnchor: CGPoint?
+    private var holdReady = false
 
     init(frame: CGRect, controller: SelectionController?) {
         self.controller = controller
@@ -310,9 +324,12 @@ final class SelectionView: NSView {
         sizeLabel.tint(RGBA(hex: 0x888888))
         hint.anchorPoint = .zero
         hint.tint(RGBA(hex: 0x888888))
+        holdHint.anchorPoint = .zero
+        holdHint.tint(Theme.shared.timedSaber)
+        holdHint.isHidden = true
         reveal.isHidden = true
         selectionFrame.isHidden = true
-        [dim, guideH, guideV, reveal, selectionFrame, reticle, sizeLabel, hint].forEach(layer.addSublayer)
+        [dim, guideH, guideV, reveal, selectionFrame, reticle, sizeLabel, hint, holdHint].forEach(layer.addSublayer)
 
         addTrackingArea(NSTrackingArea(rect: .zero,
                                        options: [.mouseMoved, .mouseEnteredAndExited, .cursorUpdate, .activeAlways, .inVisibleRect],
@@ -397,6 +414,7 @@ final class SelectionView: NSView {
         }
 
         dim.frame = bounds
+        holdHint.isHidden = true
         let dimPath = CGMutablePath()
         dimPath.addRect(bounds)
 
@@ -412,6 +430,18 @@ final class SelectionView: NSView {
             origin.x = min(max(origin.x, 6), bounds.maxX - size.width - 6)
             sizeLabel.position = origin
             sizeLabel.isHidden = false
+            if holdReady, controller?.canOfferHoldTimer == true {
+                let hintSize = holdHint.setText("Middle click to start a \(Prefs.shared.timerSeconds)s timer", contentsScale: scale)
+                let visibleArea = window.flatMap { window in window.screen.map { window.convertFromScreen($0.visibleFrame) } } ?? bounds
+                let stack = CGSize(width: max(size.width, hintSize.width), height: size.height + hintSize.height + 5)
+                let frame = adjacentFrame(size: stack, to: r, in: visibleArea, gap: 8)
+                let below = frame.maxY <= r.minY
+                holdHint.position = CGPoint(x: frame.midX - hintSize.width / 2,
+                                            y: below ? frame.maxY - hintSize.height : frame.minY)
+                sizeLabel.position = CGPoint(x: frame.midX - size.width / 2,
+                                             y: below ? frame.minY : frame.maxY - size.height)
+                holdHint.isHidden = false
+            }
         } else {
             reveal.isHidden = true
             selectionFrame.isHidden = true
@@ -476,6 +506,7 @@ final class SelectionView: NSView {
     }
 
     private func begin(at point: CGPoint) {
+        resetHoldTimer()
         reveal.removeAllAnimations()
         start = point
         current = point
@@ -485,6 +516,7 @@ final class SelectionView: NSView {
     private func drag(to point: CGPoint) {
         guard current != point else { return }
         current = point
+        updateHoldTimer()
         refresh()
         reveal.followDrag()
     }
@@ -502,15 +534,58 @@ final class SelectionView: NSView {
 
     override func mouseUp(with event: NSEvent) {
         current = location(event)
+        resetHoldTimer()
         reveal.removeAllAnimations()
-        if let r = selection, r.width >= 4, r.height >= 4, let window {
-            controller?.finish(rect: r.offsetBy(dx: window.frame.minX, dy: window.frame.minY))
+        if let captureRect {
+            controller?.finish(rect: captureRect)
         } else {
             // A plain click is not a selection; stay in the overlay.
             start = nil
             current = nil
             refresh()
         }
+    }
+
+    var captureRect: CGRect? {
+        guard let rect = selection, rect.width >= 4, rect.height >= 4, let window else { return nil }
+        return rect.offsetBy(dx: window.frame.minX, dy: window.frame.minY)
+    }
+
+    func resetHoldTimer() {
+        holdWork?.cancel()
+        holdWork = nil
+        holdAnchor = nil
+        holdReady = false
+    }
+
+    func timerModeChanged() {
+        resetHoldTimer()
+        updateHoldTimer()
+        refresh()
+    }
+
+    private func updateHoldTimer() {
+        guard controller?.canOfferHoldTimer == true, captureRect != nil, let current else {
+            resetHoldTimer()
+            return
+        }
+        if holdReady { return }
+        if let holdAnchor, hypot(current.x - holdAnchor.x, current.y - holdAnchor.y) <= 4 { return }
+        holdWork?.cancel()
+        holdAnchor = current
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.captureRect != nil, self.controller?.canOfferHoldTimer == true else { return }
+            self.holdWork = nil
+            self.holdReady = true
+            self.refresh()
+        }
+        holdWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: work)
+    }
+
+    override func otherMouseDown(with event: NSEvent) {
+        if event.buttonNumber == 2, controller?.startSelectionTimer() == true { return }
+        super.otherMouseDown(with: event)
     }
 
     override func rightMouseDown(with event: NSEvent) { controller?.cancel() }
@@ -524,20 +599,32 @@ final class SelectionView: NSView {
     }
 }
 
-/// After a timed selection: marks the chosen area,
-/// counts down, and lets clicks through so the screen can be set up.
+/// Places controls near the capture, preferring below it when there is room.
+private func adjacentFrame(size: CGSize, to rect: CGRect, in area: CGRect, gap: CGFloat) -> CGRect {
+    let below = rect.minY - gap - size.height
+    let above = rect.maxY + gap
+    let x = max(area.minX, min(rect.midX - size.width / 2, area.maxX - size.width))
+    let y = below >= area.minY || above + size.height > area.maxY ? below : above
+    return CGRect(origin: CGPoint(x: x, y: max(area.minY, min(y, area.maxY - size.height))), size: size)
+}
+
+/// Marks the chosen area and lets clicks through between its resize handles.
 @MainActor
 final class CountdownController {
-    private let rect: CGRect
+    private var rect: CGRect
     private var remaining: Int
-    private let onDone: (Bool) -> Void
+    private let onDone: (CGRect?) -> Void
     private var framePanel: OverlayPanel?
     private var badgePanel: OverlayPanel?
+    private var handlePanels: [(corner: CaptureCorner, panel: OverlayPanel)] = []
+    private var screen: NSScreen?
+    private var resize: (corner: CaptureCorner, grabOffset: CGPoint)?
     private var timer: Timer?
     private let label = NSTextField(labelWithString: "")
+    private let frameMargin: CGFloat = 4
 
-    /// - Parameter onDone: true when the countdown ran out, false if cancelled.
-    init(rect: CGRect, seconds: Int, onDone: @escaping (Bool) -> Void) {
+    /// Returns the final rectangle when the timer runs out, or nil if cancelled.
+    init(rect: CGRect, seconds: Int, onDone: @escaping (CGRect?) -> Void) {
         self.rect = rect
         self.remaining = seconds
         self.onDone = onDone
@@ -545,27 +632,28 @@ final class CountdownController {
 
     func begin() {
         let color = Theme.shared.timedSaber
-        let margin: CGFloat = 4
-        let frame = OverlayPanel.make(frame: rect.insetBy(dx: -margin, dy: -margin))
+        screen = NSScreen.screens.first { $0.frame.contains(CGPoint(x: rect.midX, y: rect.midY)) } ?? NSScreen.main
+        let frame = OverlayPanel.make(frame: rect.insetBy(dx: -frameMargin, dy: -frameMargin))
         frame.ignoresMouseEvents = true
-        frame.contentView = RegionFrameView(margin: margin, color: color)
+        frame.contentView = RegionFrameView(margin: frameMargin, color: color)
         frame.orderFrontRegardless()
         framePanel = frame
 
         let size = CGSize(width: 148, height: 42)
-        let screen = NSScreen.screens.first { $0.frame.intersects(rect) } ?? NSScreen.main
-        let area = screen?.visibleFrame ?? rect
-        var origin = CGPoint(x: rect.midX - size.width / 2, y: rect.minY - size.height - 22)
-        if origin.y < area.minY + 4 { origin.y = rect.maxY + 22 }
-        if origin.y + size.height > area.maxY - 4 { origin.y = rect.minY + 22 }
-        origin.x = min(max(origin.x, area.minX + 4), area.maxX - size.width - 4)
-
-        let badge = OverlayPanel.make(frame: CGRect(origin: origin, size: size))
+        let badge = OverlayPanel.make(frame: adjacentFrame(size: size, to: rect, in: screen?.visibleFrame ?? rect, gap: 22))
         badge.becomesKeyOnlyIfNeeded = true
         badge.hasShadow = true
         badge.contentView = makeBadge(size: size, color: color)
         badge.orderFrontRegardless()
         badgePanel = badge
+
+        for corner in CaptureCorner.allCases {
+            let panel = OverlayPanel.make(frame: corner.handleFrame(in: rect))
+            panel.becomesKeyOnlyIfNeeded = true
+            panel.contentView = CountdownHandleView(corner: corner, color: color.nsColor, controller: self)
+            panel.orderFrontRegardless()
+            handlePanels.append((corner, panel))
+        }
 
         updateLabel()
         let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
@@ -573,6 +661,39 @@ final class CountdownController {
         }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
+    }
+
+    fileprivate func beginResize(_ corner: CaptureCorner, at point: CGPoint) {
+        guard let timer, resize == nil else { return }
+        let handle = corner.point(in: rect)
+        resize = (corner, CGPoint(x: handle.x - point.x, y: handle.y - point.y))
+        timer.fireDate = .distantFuture
+    }
+
+    fileprivate func resize(to point: CGPoint, from corner: CaptureCorner) {
+        guard let resize, resize.corner == corner, let area = screen?.frame else { return }
+        let fixed = corner.opposite.point(in: rect)
+        let movingX = (point.x + resize.grabOffset.x).rounded()
+        let movingY = (point.y + resize.grabOffset.y).rounded()
+        let x = corner.left ? max(area.minX, min(movingX, fixed.x - 4)) : min(area.maxX, max(movingX, fixed.x + 4))
+        let y = corner.bottom ? max(area.minY, min(movingY, fixed.y - 4)) : min(area.maxY, max(movingY, fixed.y + 4))
+        let resized = CGRect(x: min(x, fixed.x), y: min(y, fixed.y), width: abs(x - fixed.x), height: abs(y - fixed.y))
+        guard resized != rect else { return }
+        rect = resized
+        framePanel?.setFrame(rect.insetBy(dx: -frameMargin, dy: -frameMargin), display: true)
+        if let badge = badgePanel {
+            badge.setFrameOrigin(adjacentFrame(size: badge.frame.size, to: rect, in: screen?.visibleFrame ?? area, gap: 22).origin)
+        }
+        for handle in handlePanels {
+            handle.panel.setFrameOrigin(handle.corner.handleFrame(in: rect).origin)
+        }
+    }
+
+    fileprivate func endResize(_ corner: CaptureCorner, at point: CGPoint) {
+        guard resize?.corner == corner else { return }
+        resize(to: point, from: corner)
+        resize = nil
+        timer?.fireDate = Date(timeIntervalSinceNow: 1)
     }
 
     private func makeBadge(size: CGSize, color: RGBA) -> NSView {
@@ -620,7 +741,8 @@ final class CountdownController {
             close()
             // Give the window server a moment to take the outline off screen.
             let done = onDone
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { done(true) }
+            let finalRect = rect
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { done(finalRect) }
         }
     }
 
@@ -630,7 +752,7 @@ final class CountdownController {
         guard timer != nil else { return }
         close()
         let done = onDone
-        DispatchQueue.main.async { done(false) }
+        DispatchQueue.main.async { done(nil) }
     }
 
     private func close() {
@@ -638,8 +760,93 @@ final class CountdownController {
         timer = nil
         framePanel?.orderOut(nil)
         badgePanel?.orderOut(nil)
+        handlePanels.forEach { $0.panel.orderOut(nil) }
+        handlePanels.removeAll()
+        resize = nil
         framePanel = nil
         badgePanel = nil
+    }
+}
+
+private enum CaptureCorner: CaseIterable {
+    case bottomLeft, bottomRight, topLeft, topRight
+
+    var left: Bool { self == .bottomLeft || self == .topLeft }
+    var bottom: Bool { self == .bottomLeft || self == .bottomRight }
+
+    var opposite: Self {
+        switch self {
+        case .bottomLeft: .topRight
+        case .bottomRight: .topLeft
+        case .topLeft: .bottomRight
+        case .topRight: .bottomLeft
+        }
+    }
+
+    var cursorPosition: NSCursor.FrameResizePosition {
+        switch self {
+        case .bottomLeft: .bottomLeft
+        case .bottomRight: .bottomRight
+        case .topLeft: .topLeft
+        case .topRight: .topRight
+        }
+    }
+
+    func point(in rect: CGRect) -> CGPoint {
+        CGPoint(x: left ? rect.minX : rect.maxX, y: bottom ? rect.minY : rect.maxY)
+    }
+
+    func handleFrame(in rect: CGRect) -> CGRect {
+        let point = point(in: rect)
+        return CGRect(x: point.x - 10, y: point.y - 10, width: 20, height: 20)
+    }
+}
+
+private final class CountdownHandleView: NSView {
+    private let corner: CaptureCorner
+    private let color: NSColor
+    private weak var controller: CountdownController?
+
+    init(corner: CaptureCorner, color: NSColor, controller: CountdownController) {
+        self.corner = corner
+        self.color = color
+        self.controller = controller
+        super.init(frame: .zero)
+        toolTip = "Drag to resize the timed capture"
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let grip = NSBezierPath(ovalIn: bounds.insetBy(dx: 5, dy: 5))
+        color.setFill()
+        grip.fill()
+        NSColor(white: 0.12, alpha: 0.85).setStroke()
+        grip.lineWidth = 1.5
+        grip.stroke()
+    }
+
+    override func resetCursorRects() {
+        addCursorRect(bounds, cursor: .frameResize(position: corner.cursorPosition, directions: .all))
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        if let point = window?.convertPoint(toScreen: event.locationInWindow) {
+            controller?.beginResize(corner, at: point)
+        }
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        if let point = window?.convertPoint(toScreen: event.locationInWindow) {
+            controller?.resize(to: point, from: corner)
+        }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        if let point = window?.convertPoint(toScreen: event.locationInWindow) {
+            controller?.endResize(corner, at: point)
+        }
     }
 }
 

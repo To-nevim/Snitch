@@ -20,9 +20,11 @@ struct EditorView: View {
             HStack(spacing: 0) {
                 ToolPalette(model: model)
                     .padding(.leading, 14)
-                CanvasRepresentable(model: model)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .overlay(alignment: .top) { cropBar }
+                VStack(spacing: 0) {
+                    cropBar
+                    CanvasRepresentable(model: model)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             }
             if model.showHistory && store.items.count > 1 {
                 HistoryStrip(model: model, store: store)
@@ -78,7 +80,7 @@ struct EditorView: View {
     private var cropBar: some View {
         if model.tool == .crop {
             HStack(spacing: 6) {
-                Text(model.pendingCrop == nil ? "Drag to choose the area to keep" : "Adjust, then apply")
+                Text("Drag an edge or corner to trim")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 6)
@@ -161,6 +163,7 @@ struct IconButton: View {
     let action: () -> Void
     @ObservedObject private var theme = Theme.shared
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var taps = 0
     @State private var hovering = false
 
@@ -172,7 +175,7 @@ struct IconButton: View {
             Image(systemName: symbol)
                 .font(.system(size: Chrome.keyIcon, weight: .bold))
                 .symbolEffect(.bounce, value: taps)
-                .symbolEffect(.wiggle, value: hovering && isEnabled)
+                .symbolEffect(.wiggle, isActive: hovering && isEnabled && !reduceMotion)
                 .foregroundStyle(active ? Chrome.brandInk : Color.primary.opacity(isEnabled ? 0.9 : 0.28))
                 .frame(width: Chrome.keySize.width, height: Chrome.keySize.height)
                 .contentShape(Rectangle())
@@ -388,7 +391,7 @@ struct DragTile: View {
             Image(systemName: "hand.draw.fill")
                 .font(.system(size: 16, weight: .bold))
                 .foregroundStyle(hovering ? Chrome.brandInk : Color.primary.opacity(0.55))
-                .symbolEffect(.wiggle, value: hovering)
+                .symbolEffect(.wiggle, isActive: hovering && !reduceMotion)
         }
         .padding(.leading, 8)
         .padding(.trailing, 14)

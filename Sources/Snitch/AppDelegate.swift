@@ -241,9 +241,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         guard let rect else { return }
         if delay > 0 {
             prefs.timerSeconds = delay
-            let controller = CountdownController(rect: rect, seconds: delay) { [weak self] fire in
+            let controller = CountdownController(rect: rect, seconds: delay) { [weak self] finalRect in
                 self?.countdown = nil
-                if fire { self?.capture(rect) }
+                if let finalRect { self?.capture(finalRect) }
             }
             countdown = controller
             controller.begin()
@@ -321,13 +321,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             let window = NSWindow(contentRect: .zero, styleMask: [.titled, .closable], backing: .buffered, defer: false)
             window.title = "Snitch Settings"
             window.isReleasedWhenClosed = false
-            window.contentView = NSHostingView(rootView: SettingsView())
+            let content = NSHostingView(rootView: SettingsView())
+            window.contentView = content
+            window.setContentSize(content.fittingSize)
             window.delegate = self
-            window.center()
             settingsWindow = window
         }
+        guard let window = settingsWindow else { return }
+        let editorWindow = editor?.window
+        let parent = editorWindow?.isVisible == true ? editorWindow : nil
+        let mouse = NSEvent.mouseLocation
+        let screen = parent?.screen ?? NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
+        if let area = screen?.visibleFrame {
+            let center = parent?.frame ?? area
+            let x = max(area.minX, min(center.midX - window.frame.width / 2, area.maxX - window.frame.width))
+            let y = max(area.minY, min(center.midY - window.frame.height / 2, area.maxY - window.frame.height))
+            window.setFrameOrigin(CGPoint(x: x, y: y))
+        }
         NSApp.setActivationPolicy(.regular)
-        settingsWindow?.makeKeyAndOrderFront(nil)
+        window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
 

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds build/Snitch.app.
+# Builds build/Snitch.app or installs directly into /Applications.
 #
 #   ./scripts/build.sh              build and sign
 #   ./scripts/build.sh --install    also copy to /Applications and start it
@@ -23,6 +23,11 @@ for arg in "$@"; do
 done
 
 APP="build/Snitch.app"
+if [[ $INSTALL == 1 ]]; then
+    STAGING="$(mktemp -d "${TMPDIR:-/tmp}/snitch-install.XXXXXX")"
+    trap 'rm -rf "$STAGING"' EXIT
+    APP="$STAGING/Snitch.app"
+fi
 KEYCHAIN="$HOME/Library/Keychains/snitch-signing.keychain-db"
 IDENTITY="${SNITCH_SIGN_IDENTITY:-Snitch Dev}"
 
@@ -58,6 +63,7 @@ codesign --verify --strict "$APP"
 
 if [[ $ZIP == 1 ]]; then
     echo "==> Zipping"
+    mkdir -p build
     ditto -c -k --keepParent "$APP" build/Snitch.zip
     echo "build/Snitch.zip"
 fi
@@ -71,10 +77,10 @@ if [[ $INSTALL == 1 ]]; then
     ditto "$APP" /Applications/Snitch.app
     # Keep links and login items pointing at the installed copy only.
     LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
-    "$LSREGISTER" -u "$PWD/$APP" >/dev/null 2>&1 || true
+    "$LSREGISTER" -u "$APP" >/dev/null 2>&1 || true
     "$LSREGISTER" -f /Applications/Snitch.app >/dev/null 2>&1 || true
     open /Applications/Snitch.app
     echo "Snitch is running — look for the viewfinder icon in the menu bar."
+else
+    echo "Done: $APP"
 fi
-
-echo "Done: $APP"

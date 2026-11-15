@@ -327,19 +327,18 @@ struct TVHover: ViewModifier {
             .shadow(color: (glow == .black ? Color.black.opacity(0.55) : glow.opacity(0.7)).opacity(lifted ? 1 : 0),
                     radius: lifted ? 12 : 0, y: lifted ? 7 : 0)
             .zIndex(lifted ? 10 : 0)
-            .animation(.spring(response: 0.32, dampingFraction: 0.45), value: forced)
+            .animation(.easeOut(duration: 0.16), value: forced)
             .onContinuousHover { phase in
                 switch phase {
                 case .active(let at):
                     guard size.width > 0, size.height > 0 else { return }
                     let target = CGPoint(x: (at.x / size.width * 2 - 1).clamped(), y: (at.y / size.height * 2 - 1).clamped())
-                    withAnimation(.interactiveSpring(response: 0.22, dampingFraction: 0.75)) { pointer = target }
-                    if !hovering {
-                        // Pop out with a little wobble, the way a focused tile settles.
-                        withAnimation(.spring(response: 0.32, dampingFraction: 0.45)) { hovering = true }
+                    withAnimation(.easeOut(duration: 0.12)) {
+                        pointer = target
+                        hovering = true
                     }
                 case .ended:
-                    withAnimation(.spring(response: 0.38, dampingFraction: 0.7)) {
+                    withAnimation(.easeOut(duration: 0.12)) {
                         hovering = false
                         pointer = .zero
                     }

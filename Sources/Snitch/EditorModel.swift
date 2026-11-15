@@ -156,14 +156,14 @@ final class EditorModel: ObservableObject {
         state = other
         stateVersion += 1
         if let id = selectedID, !other.annotations.contains(where: { $0.id == id }) { selectedID = nil }
-        if tool == .crop { pendingCrop = other.crop }
+        if tool == .crop { pendingCrop = other.crop ?? fullRect }
         persist()
     }
 
     private func toolChanged(from old: Tool) {
         guard tool != old else { return }
         if tool != .select { selectedID = nil }
-        pendingCrop = tool == .crop ? state.crop : nil
+        pendingCrop = tool == .crop ? (state.crop ?? fullRect) : nil
     }
 
     /// Picking a colour or size restyles the selected annotation too.
@@ -194,7 +194,7 @@ final class EditorModel: ObservableObject {
     }
 
     func resetCrop() {
-        pendingCrop = nil
+        pendingCrop = tool == .crop ? fullRect : nil
         var next = state
         next.crop = nil
         commit(next)

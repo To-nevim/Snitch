@@ -15,11 +15,24 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     /// Annotation left out of the cached picture because it is drawn live.
     private var hiddenID: UUID?
 
-    private enum CropDrag {
-        case new(anchor: CGPoint)
-        case move(grab: CGPoint, original: CGRect)
+    private struct CropDrag {
+        var horizontal: CGRectEdge?
+        var vertical: CGRectEdge?
+        var grab: CGPoint
+        var original: CGRect
+
+        func resized(to point: CGPoint, within image: CGRect) -> CGRect {
+            let dx = (point.x - grab.x).rounded()
+            let dy = (point.y - grab.y).rounded()
+            let minX = horizontal == .minXEdge ? max(image.minX, min(original.minX + dx, original.maxX - 4)) : original.minX
+            let maxX = horizontal == .maxXEdge ? min(image.maxX, max(original.maxX + dx, original.minX + 4)) : original.maxX
+            let minY = vertical == .minYEdge ? max(image.minY, min(original.minY + dy, original.maxY - 4)) : original.minY
+            let maxY = vertical == .maxYEdge ? min(image.maxY, max(original.maxY + dy, original.minY + 4)) : original.maxY
+            return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
+        }
     }
     private var cropDrag: CropDrag?
+    private static let cropHitMargin: CGFloat = 8
 
     private var textField: NSTextField?
     private var textOrigin = CGPoint.zero
@@ -195,15 +208,6 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         ctx.setFillColor(CGColor(gray: 0, alpha: 0.6))
         ctx.fillPath(using: .evenOdd)
 
-        ctx.setStrokeColor(CGColor(gray: 1, alpha: 0.35))
-        ctx.setLineWidth(0.5)
-        for i in 1...2 {
-            let x = box.minX + box.width * CGFloat(i) / 3, y = box.minY + box.height * CGFloat(i) / 3
-            ctx.move(to: CGPoint(x: x, y: box.minY)); ctx.addLine(to: CGPoint(x: x, y: box.maxY))
-            ctx.move(to: CGPoint(x: box.minX, y: y)); ctx.addLine(to: CGPoint(x: box.maxX, y: y))
-        }
-        ctx.strokePath()
-
         ctx.setStrokeColor(CGColor(gray: 1, alpha: 1))
         ctx.setLineWidth(1)
         ctx.stroke(box)
@@ -219,6 +223,18 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             ctx.addLine(to: CGPoint(x: corner.x, y: corner.y + arm * sy))
         }
         ctx.strokePath()
+
+        ctx.setLineCap(.round)
+        let grip = min(8, box.width / 8, box.height / 8)
+        for y in [box.minY, box.maxY] {
+            ctx.move(to: CGPoint(x: box.midX - grip, y: y))
+            ctx.addLine(to: CGPoint(x: box.midX + grip, y: y))
+        }
+        for x in [box.minX, box.maxX] {
+            ctx.move(to: CGPoint(x: x, y: box.midY - grip))
+            ctx.addLine(to: CGPoint(x: x, y: box.midY + grip))
+        }
+        ctx.strokePath()
         ctx.restoreGState()
     }
 
@@ -228,6 +244,19 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         switch model.tool {
         case .select: cursor = .arrow
         case .text: cursor = .iBeam
+        case .crop:
+            guard let crop = model.pendingCrop else { return }
+            let box = layout.toView(crop)
+            let margin = Self.cropHitMargin
+            for x in [box.minX, box.maxX] {
+                let strip = CGRect(x: x - margin, y: box.minY - margin, width: margin * 2, height: box.height + margin * 2)
+                addCursorRect(strip.intersection(bounds), cursor: .columnResize)
+            }
+            for y in [box.minY, box.maxY] {
+                let strip = CGRect(x: box.minX - margin, y: y - margin, width: box.width + margin * 2, height: margin * 2)
+                addCursorRect(strip.intersection(bounds), cursor: .rowResize)
+            }
+            return
         default: cursor = .crosshair
         }
         addCursorRect(layout.drawRect.intersection(bounds), cursor: cursor)
@@ -279,22 +308,21 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             if !wasEditingText { beginText(at: p) }
 
         case .crop:
-            if let crop = model.pendingCrop {
-                let tolerance = 10 / layout.zoom
-                let corners = [CGPoint(x: crop.minX, y: crop.minY), CGPoint(x: crop.maxX, y: crop.minY),
-                               CGPoint(x: crop.minX, y: crop.maxY), CGPoint(x: crop.maxX, y: crop.maxY)]
-                if let index = corners.firstIndex(where: { hypot($0.x - p.x, $0.y - p.y) <= tolerance }) {
-                    // Dragging a corner is a new rectangle anchored at the opposite one.
-                    cropDrag = .new(anchor: corners[3 - index])
-                    return
-                }
-                if crop.contains(p) {
-                    cropDrag = .move(grab: p, original: crop)
-                    return
-                }
+            cropDrag = nil
+            guard let crop = model.pendingCrop else { return }
+            let point = convert(event.locationInWindow, from: nil)
+            let box = layout.toView(crop)
+            let margin = Self.cropHitMargin
+            guard box.insetBy(dx: -margin, dy: -margin).contains(point) else { return }
+            let xEdge: CGRectEdge = point.x < box.midX ? .minXEdge : .maxXEdge
+            let yEdge: CGRectEdge = point.y < box.midY ? .minYEdge : .maxYEdge
+            let x = xEdge == .minXEdge ? box.minX : box.maxX
+            let y = yEdge == .minYEdge ? box.minY : box.maxY
+            let horizontal = abs(point.x - x) <= min(margin, box.width / 3) ? xEdge : nil
+            let vertical = abs(point.y - y) <= min(margin, box.height / 3) ? yEdge : nil
+            if horizontal != nil || vertical != nil {
+                cropDrag = CropDrag(horizontal: horizontal, vertical: vertical, grab: p, original: crop)
             }
-            cropDrag = .new(anchor: p)
-            model.pendingCrop = nil
         }
         needsDisplay = true
     }
@@ -317,18 +345,8 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             let dx = p.x - current.grab.x, dy = p.y - current.grab.y
             hiddenID = current.original.id
             moving = (current.original, current.original.offset(dx: dx, dy: dy), current.grab)
-        } else if let drag = cropDrag {
-            switch drag {
-            case .new(let anchor):
-                model.pendingCrop = CGRect(x: min(anchor.x, p.x), y: min(anchor.y, p.y),
-                                           width: abs(anchor.x - p.x), height: abs(anchor.y - p.y))
-            case .move(let grab, let original):
-                let full = model.fullRect
-                var moved = original.offsetBy(dx: p.x - grab.x, dy: p.y - grab.y)
-                moved.origin.x = min(max(moved.minX, 0), full.width - moved.width)
-                moved.origin.y = min(max(moved.minY, 0), full.height - moved.height)
-                model.pendingCrop = moved
-            }
+        } else if model.tool == .crop, let drag = cropDrag {
+            model.pendingCrop = drag.resized(to: p, within: model.fullRect)
         }
         needsDisplay = true
     }
@@ -352,10 +370,10 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             hiddenID = nil
             if current.live != current.original { model.replace(current.live) }
         } else if cropDrag != nil {
-            cropDrag = nil
-            if let crop = model.pendingCrop, crop.width < minimum || crop.height < minimum {
-                model.pendingCrop = nil
+            if model.tool == .crop, let cropDrag, let layout {
+                model.pendingCrop = cropDrag.resized(to: imagePoint(event, layout: layout), within: model.fullRect)
             }
+            cropDrag = nil
         }
         needsDisplay = true
     }
