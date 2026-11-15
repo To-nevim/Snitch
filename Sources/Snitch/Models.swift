@@ -14,10 +14,34 @@ struct RGBA: Codable, Equatable, Hashable {
         b = CGFloat(hex & 0xFF) / 255
     }
 
+    init?(_ color: NSColor) {
+        guard let c = color.usingColorSpace(.sRGB) else { return nil }
+        r = c.redComponent; g = c.greenComponent; b = c.blueComponent
+    }
+
+    var hex: UInt32 {
+        func byte(_ v: CGFloat) -> UInt32 { UInt32((min(max(v, 0), 1) * 255).rounded()) }
+        return byte(r) << 16 | byte(g) << 8 | byte(b)
+    }
+
+    /// Blends towards white; 1 gives white.
+    func lightened(_ amount: CGFloat) -> RGBA {
+        var c = self
+        c.r += (1 - r) * amount; c.g += (1 - g) * amount; c.b += (1 - b) * amount
+        return c
+    }
+
+    /// Perceived brightness, 0…1.
+    var luminance: CGFloat { 0.2126 * r + 0.7152 * g + 0.0722 * b }
+
     var cgColor: CGColor { CGColor(srgbRed: r, green: g, blue: b, alpha: a) }
     var nsColor: NSColor { NSColor(srgbRed: r, green: g, blue: b, alpha: a) }
 
-    static let brand = RGBA(hex: 0xFF2D78)
+    /// Accent of the app's own controls (not a drawing colour).
+    static let brand = RGBA(hex: 0xB026FF)
+    /// Default tints for area selection and timed selection.
+    static let saber = RGBA(hex: 0x609DE5)
+    static let timedSaber = RGBA(hex: 0xE8AA63)
     static let palette: [RGBA] = [
         RGBA(hex: 0xFF2D78), RGBA(hex: 0xFF3B30),
         RGBA(hex: 0xFF9500), RGBA(hex: 0xFFD60A),

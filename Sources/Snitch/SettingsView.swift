@@ -3,6 +3,7 @@ import ServiceManagement
 
 struct SettingsView: View {
     @ObservedObject private var prefs = Prefs.shared
+    @ObservedObject private var theme = Theme.shared
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var hasScreenAccess = ScreenCapture.hasPermission
     @State private var loginError: String?
@@ -34,6 +35,20 @@ struct SettingsView: View {
                 }
             }
 
+            Section {
+                ColorPicker("Buttons", selection: colorBinding(\.accent), supportsOpacity: false)
+                ColorPicker("Selection tint", selection: colorBinding(\.saber), supportsOpacity: false)
+                ColorPicker("Timed selection tint", selection: colorBinding(\.timedSaber), supportsOpacity: false)
+                Button("Restore default colours") { theme.reset() }
+                    .buttonStyle(BlockStyle(height: 30, fontSize: 13))
+            } header: {
+                Text("Colours")
+            } footer: {
+                Text("The selection tint appears as you drag. Timed captures also use the tint on the countdown outline.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+
             Section("General") {
                 Toggle("Open Snitch at login", isOn: $launchAtLogin)
                     .onChange(of: launchAtLogin) { _, enabled in setLaunchAtLogin(enabled) }
@@ -48,6 +63,7 @@ struct SettingsView: View {
                             ScreenCapture.requestPermission()
                             ScreenCapture.openPrivacySettings()
                         }
+                        .buttonStyle(BlockStyle(prominent: true, height: 30, fontSize: 13))
                     }
                 }
             }
@@ -57,6 +73,14 @@ struct SettingsView: View {
         .fixedSize(horizontal: false, vertical: true)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             hasScreenAccess = ScreenCapture.hasPermission
+        }
+    }
+
+    private func colorBinding(_ key: ReferenceWritableKeyPath<Theme, RGBA>) -> Binding<Color> {
+        Binding {
+            Color(nsColor: theme[keyPath: key].nsColor)
+        } set: { color in
+            if let rgba = RGBA(NSColor(color)) { theme[keyPath: key] = rgba }
         }
     }
 
@@ -80,15 +104,23 @@ struct HotKeyRecorder: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Button(recording ? "Press shortcut…" : (combo?.display ?? "Record shortcut")) {
+            Button {
                 recording ? stop() : start()
+            } label: {
+                Text(recording ? "Press shortcut…" : (combo?.display ?? "Record shortcut"))
+                    .frame(minWidth: 96)
             }
-            .frame(minWidth: 120)
+            .buttonStyle(BlockStyle(prominent: recording, height: 30, fontSize: 13))
+            .animation(.easeOut(duration: 0.15), value: recording)
             if combo != nil, !recording {
                 Button { combo = nil } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11, weight: .heavy))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 30, height: 30)
+                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(KeyStyle(radius: 7))
                 .help("Remove shortcut")
             }
         }

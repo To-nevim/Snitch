@@ -17,7 +17,7 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
     var onClose: (() -> Void)?
 
     // Space the chrome takes around the picture.
-    private static let chrome = CGSize(width: 66 + 14 + 48 + 14, height: 52 + 60 + 60 + 48)
+    private static let chrome = CGSize(width: 76 + 14 + 48 + 14, height: 64 + 72 + 48)
 
     init(store: CaptureStore, actions: EditorActions) {
         model = EditorModel(store: store)
@@ -33,8 +33,8 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
         window.isMovableByWindowBackground = true
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: .darkAqua)
-        window.backgroundColor = NSColor(white: 0.105, alpha: 1)
-        window.minSize = CGSize(width: 720, height: 480)
+        window.backgroundColor = Chrome.background
+        window.minSize = CGSize(width: 900, height: 560)
         window.tabbingMode = .disallowed
         window.delegate = self
         window.contentView = NSHostingView(rootView: EditorView(model: model, store: store, actions: actions))
@@ -42,6 +42,8 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
     }
 
     func show(meta: CaptureMeta, image: CGImage) {
+        // Recent captures only appear when asked for with the stack button.
+        model.showHistory = false
         model.load(meta: meta, image: image)
         if !window.isVisible { fitWindow(to: meta) }
         window.makeKeyAndOrderFront(nil)
@@ -56,8 +58,8 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
         let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
         let area = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
         let picture = CGSize(width: CGFloat(meta.pixelWidth) / meta.scale, height: CGFloat(meta.pixelHeight) / meta.scale)
-        let width = min(max(picture.width + Self.chrome.width, 820), area.width * 0.92)
-        let height = min(max(picture.height + Self.chrome.height, 560), area.height * 0.92)
+        let width = min(max(picture.width + Self.chrome.width, 920), area.width * 0.92)
+        let height = min(max(picture.height + Self.chrome.height, 620), area.height * 0.92)
         let origin = CGPoint(x: area.midX - width / 2, y: area.midY - height / 2)
         window.setFrame(CGRect(origin: origin, size: CGSize(width: width, height: height)), display: true)
     }

@@ -24,7 +24,7 @@ final class EditorModel: ObservableObject {
     @Published var pendingCrop: CGRect?
     @Published var name = "" { didSet { if !isLoading, name != oldValue { persist() } } }
     @Published var format: ExportFormat { didSet { prefs.format = format } }
-    @Published var showHistory = true
+    @Published var showHistory = false
 
     private var undoStack: [DocState] = []
     private var redoStack: [DocState] = []
@@ -259,9 +259,12 @@ final class EditorModel: ObservableObject {
         }
     }
 
-    func copyToClipboard() {
-        guard let rendered = renderedImage() else { return }
+    /// - Returns: false when there was nothing to copy.
+    @discardableResult
+    func copyToClipboard() -> Bool {
+        guard let rendered = renderedImage() else { return false }
         Self.copy(rendered, scale: scale)
+        return true
     }
 
     static func copy(_ image: CGImage, scale: CGFloat) {

@@ -106,14 +106,20 @@ enum DebugHarness {
         exit(failures.isEmpty ? 0 : 1)
     }
 
-    /// Draws the selection overlay, idle and mid-drag, over the sample image.
+    /// Draws the idle crosshair and the moving and settled selection over the sample image.
     @MainActor
     static func overlayTest(to path: String) {
         let size = CGSize(width: 1200, height: 760)
         let background = sampleImage()
-        let controller = SelectionController(timerSeconds: 5) { _, _ in }
-        for (suffix, start, current) in [("idle", nil, nil), ("drag", CGPoint(x: 300, y: 560), CGPoint(x: 820, y: 240))]
-            as [(String, CGPoint?, CGPoint?)] {
+        let controller = SelectionController(timerSeconds: 0) { _, _ in }
+        let anchor = CGPoint(x: 300, y: 560)
+        let corner = CGPoint(x: 820, y: 240)
+        let states: [(String, CGPoint?, CGPoint?, Float)] = [
+            ("idle", nil, nil, 0), ("cutting", anchor, corner, 1),
+            ("cooling", anchor, corner, 0.3), ("drag", anchor, corner, 0),
+            ("reversed", corner, anchor, 1)
+        ]
+        for (suffix, start, current, opacity) in states {
             let view = SelectionView(frame: CGRect(origin: .zero, size: size), controller: controller)
             view.hintBaseline = 60
             let ctx = CGContext(data: nil, width: Int(size.width) * 2, height: Int(size.height) * 2, bitsPerComponent: 8,
@@ -121,7 +127,8 @@ enum DebugHarness {
                                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
             ctx.draw(background, in: CGRect(x: 0, y: 0, width: size.width * 2, height: size.height * 2))
             ctx.scaleBy(x: 2, y: 2)
-            view.debugRender(start: start, current: current, mouse: CGPoint(x: 640, y: 420), into: ctx)
+            view.debugRender(start: start, current: current, pointer: current ?? CGPoint(x: 640, y: 420),
+                             washOpacity: opacity, into: ctx)
             let url = URL(fileURLWithPath: path).deletingPathExtension().appendingPathExtension("\(suffix).png")
             if let image = ctx.makeImage(), let data = Renderer.encode(image, format: .png, scale: 2) {
                 try? data.write(to: url)

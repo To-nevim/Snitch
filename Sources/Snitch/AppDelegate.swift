@@ -24,6 +24,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             runSnapshot(to: path)
             return
         }
+        if let path = DebugHarness.argument(after: "--overlay-live-test") {
+            runOverlayLiveTest(to: path)
+            return
+        }
 
         let twins = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "-")
         if twins.contains(where: { $0 != .current }) {
@@ -371,6 +375,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     // MARK: Development
 
+    /// `Snitch --overlay-live-test out.png` opens the real selection overlay,
+    /// drags a selection through the view's own code path, and pictures the
+    /// panel while the reveal is visible and after it fades, plus timed mode.
+    private func runOverlayLiveTest(to path: String) {
+        NSApp.setActivationPolicy(.accessory)
+        let controller = SelectionController(timerSeconds: 0) { _, _ in }
+        controller.begin()
+        guard let view = controller.views.first, let window = view.window else { exit(1) }
+        let mid = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
+        view.debugDrag(from: CGPoint(x: mid.x - 300, y: mid.y + 180), to: CGPoint(x: mid.x + 260, y: mid.y - 160))
+        let base = URL(fileURLWithPath: path).deletingPathExtension()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+            DebugHarness.snapshot(window: window, to: base.appendingPathExtension("cutting.png").path)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
+            DebugHarness.snapshot(window: window, to: base.appendingPathExtension("normal.png").path)
+            controller.cycleTimer()
+            view.debugDrag(from: CGPoint(x: mid.x - 300, y: mid.y + 180), to: CGPoint(x: mid.x + 262, y: mid.y - 162))
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                DebugHarness.snapshot(window: window, to: base.appendingPathExtension("timed.png").path)
+                controller.cancel()
+                let countdown = CountdownController(rect: CGRect(x: 400, y: 400, width: 420, height: 260), seconds: 30) { _ in }
+                countdown.begin()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                    if let frame = NSApp.windows.first(where: { $0.contentView is RegionFrameView }) {
+                        DebugHarness.snapshot(window: frame, to: base.appendingPathExtension("countdown.png").path)
+                    }
+                    countdown.cancel()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { exit(0) }
+                }
+            }
+        }
+    }
+
     /// `Snitch --ui-snapshot out.png` opens the editor on a sample capture
     /// and writes a picture of the window, without touching real history.
     private func runSnapshot(to path: String) {
@@ -391,7 +429,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
             DebugHarness.snapshot(window: controller.window, to: path)
             try? FileManager.default.removeItem(at: root)
-            exit(0)
+            self.showSettings()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                if let settings = self.settingsWindow {
+                    let out = URL(fileURLWithPath: path).deletingPathExtension().appendingPathExtension("settings.png")
+                    DebugHarness.snapshot(window: settings, to: out.path)
+                }
+                exit(0)
+            }
         }
     }
 }

@@ -8,7 +8,9 @@ Requires macOS 26 or newer.
 
 ## What it does
 
-- **Area capture** with a crosshair overlay and live size readout (default `⇧⌘5`).
+- **Area capture** (default `⇧⌘5`): full-screen guides, a thin selection frame
+  and a translucent wash that follows the drag and fades when you pause.
+  Button, selection and timed selection colours can be changed in Settings.
 - **Timed capture** of the selected area (default `⇧⌘6`, or press `T` while
   selecting to cycle off / 3 / 5 / 10 seconds). The area stays outlined during
   the countdown and you can keep using the screen underneath.
@@ -19,7 +21,7 @@ Requires macOS 26 or newer.
 - **Drag me** handle: drag the finished picture into any app or folder.
 - **Copy** (`⌘C`) and **Save as** (`⌘S`); new captures are also copied to the
   clipboard automatically (can be turned off).
-- **Recent captures** strip. Captures are temporary: they live in
+- **Recent captures** strip, shown with the stack button in the top bar. Captures are temporary: they live in
   `~/Library/Caches/com.tonevim.Snitch` and are pruned automatically.
 
 Snitch has no Dock icon while idle and does no background work; it only wakes
@@ -117,6 +119,7 @@ swift scripts/make-icon.swift                 # regenerate the app icon
 | `Renderer.swift` | Annotation drawing, hit-testing, export encoding |
 | `EditorModel.swift` | Open capture, undo, crop, export, clipboard |
 | `EditorView.swift` | SwiftUI chrome: tools, name/format bar, drag handle |
+| `Chrome.swift` | Shared look: colours, button styles, press and glide animations |
 | `CaptureStore.swift` | Recent captures on disk |
 | `HotKey.swift`, `Prefs.swift`, `SettingsView.swift` | Shortcuts and settings |
 

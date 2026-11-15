@@ -7,12 +7,12 @@ struct EditorActions {
     var openSettings: () -> Void = {}
 }
 
-private let brand = Color(nsColor: RGBA.brand.nsColor)
-
 struct EditorView: View {
     @ObservedObject var model: EditorModel
     @ObservedObject var store: CaptureStore
     let actions: EditorActions
+    @ObservedObject private var theme = Theme.shared
+    @FocusState private var nameFocused: Bool
 
     var body: some View {
         VStack(spacing: 0) {
@@ -29,7 +29,7 @@ struct EditorView: View {
             }
             bottomBar
         }
-        .background(Color(nsColor: NSColor(white: 0.105, alpha: 1)))
+        .background(Color(nsColor: Chrome.background))
         .ignoresSafeArea()
         .preferredColorScheme(.dark)
     }
@@ -37,7 +37,7 @@ struct EditorView: View {
     // MARK: Top
 
     private var topBar: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             Spacer().frame(width: 72) // traffic lights
 
             HStack(spacing: 2) {
@@ -46,8 +46,8 @@ struct EditorView: View {
                 IconButton(symbol: "arrow.uturn.forward", help: "Redo (⇧⌘Z)") { model.redo() }
                     .disabled(!model.canRedo)
             }
-            .padding(.horizontal, 4)
-            .glassEffect(.regular, in: .capsule)
+            .padding(3)
+            .tray()
 
             Spacer()
 
@@ -59,62 +59,41 @@ struct EditorView: View {
                     if let id = model.meta?.id { model.delete(id) }
                 }
                 IconButton(symbol: "gearshape", help: "Settings") { actions.openSettings() }
+                TimerButton(start: actions.timedCapture)
             }
-            .padding(.horizontal, 4)
-            .glassEffect(.regular, in: .capsule)
+            .padding(3)
+            .tray()
 
-            HStack(spacing: 2) {
-                Menu {
-                    ForEach(Prefs.timerChoices, id: \.self) { seconds in
-                        Button("In \(seconds) seconds") { actions.timedCapture(seconds) }
-                    }
-                } label: {
-                    Image(systemName: "timer")
-                        .font(.system(size: 14, weight: .medium))
-                        .frame(width: 30, height: 30)
-                }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .help("Timed capture")
-
-                Button(action: actions.newCapture) {
-                    Label("New", systemImage: "viewfinder")
-                        .font(.system(size: 13, weight: .semibold))
-                        .padding(.horizontal, 10)
-                        .frame(height: 30)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help("Capture a new area")
+            Button(action: actions.newCapture) {
+                Label("New", systemImage: "viewfinder")
             }
-            .padding(.horizontal, 4)
-            .glassEffect(.regular.tint(brand.opacity(0.55)), in: .capsule)
+            .buttonStyle(BlockStyle(prominent: true))
+            .help("Capture a new area (⌘N)")
         }
         .padding(.horizontal, 14)
-        .frame(height: 52)
+        .frame(height: 64)
     }
 
     @ViewBuilder
     private var cropBar: some View {
         if model.tool == .crop {
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 Text(model.pendingCrop == nil ? "Drag to choose the area to keep" : "Adjust, then apply")
-                    .font(.system(size: 12))
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.secondary)
+                    .padding(.horizontal, 6)
                 if model.state.crop != nil {
                     Button("Reset") { model.resetCrop() }
+                        .buttonStyle(BlockStyle(height: Chrome.compactHeight, fontSize: 13))
                 }
                 Button("Cancel") { model.cancelCrop() }
+                    .buttonStyle(BlockStyle(height: Chrome.compactHeight, fontSize: 13))
                 Button("Apply") { model.applyCrop() }
-                    .buttonStyle(.borderedProminent)
-                    .tint(brand)
+                    .buttonStyle(BlockStyle(prominent: true, height: Chrome.compactHeight, fontSize: 13))
                     .disabled(model.pendingCrop == nil)
             }
-            .controlSize(.small)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
-            .glassEffect(.regular, in: .capsule)
+            .padding(5)
+            .tray()
             .padding(.top, 4)
         }
     }
@@ -122,72 +101,146 @@ struct EditorView: View {
     // MARK: Bottom
 
     private var bottomBar: some View {
-        HStack(spacing: 12) {
-            HStack(spacing: 6) {
+        HStack(spacing: 10) {
+            HStack(spacing: 7) {
                 Image(systemName: "pencil")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 14, weight: .heavy))
+                    .foregroundStyle(nameFocused ? AnyShapeStyle(Chrome.brandInk) : AnyShapeStyle(.secondary))
                 TextField("Name", text: $model.name)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 13))
-                    .frame(minWidth: 120, idealWidth: 230, maxWidth: 260)
+                    .font(.system(size: 14, weight: .semibold))
+                    .focused($nameFocused)
+                    .frame(minWidth: 90, idealWidth: 230, maxWidth: 260)
                     .onSubmit { model.canvas?.window?.makeFirstResponder(model.canvas) }
-                Divider().frame(height: 16)
-                Picker("Format", selection: $model.format) {
-                    ForEach(ExportFormat.allCases) { format in
-                        Text(format.label).tag(format)
-                    }
-                }
-                .labelsHidden()
-                .pickerStyle(.menu)
-                .buttonStyle(.borderless)
-                .fixedSize()
-                .help("File format used when you drag, copy or save")
             }
-            .padding(.leading, 12)
-            .padding(.trailing, 6)
-            .frame(height: 36)
-            .glassEffect(.regular, in: .capsule)
+            .padding(.horizontal, 13)
+            .frame(height: Chrome.blockHeight)
+            .tray(outline: nameFocused ? Chrome.brand : nil)
+            .animation(.easeOut(duration: 0.15), value: nameFocused)
             .help("Rename this capture")
 
+            GlideSwitch(items: ExportFormat.allCases, selection: model.format,
+                        help: { "Drag, copy and save as \($0.label)" },
+                        select: { model.format = $0 }) { format, chosen, _ in
+                Text(format.rawValue.uppercased())
+                    .font(.system(size: 13, weight: .heavy))
+                    .tracking(0.3)
+                    .foregroundStyle(chosen ? Chrome.onBrand : Color.primary.opacity(0.6))
+                    .frame(width: 52, height: Chrome.keySize.height)
+            }
+            .padding(3)
+            .tray()
+
             Text(verbatim: "\(Int(model.outputSize.width)) × \(Int(model.outputSize.height))")
-                .font(.system(size: 11).monospacedDigit())
+                .font(.system(size: 12, weight: .semibold).monospacedDigit())
                 .foregroundStyle(.tertiary)
+                .lineLimit(1)
+                .layoutPriority(-1)
 
-            Spacer(minLength: 8)
+            Spacer(minLength: 4)
 
-            DragPill(model: model, store: store)
+            DragTile(model: model, store: store)
 
             HStack(spacing: 2) {
-                IconButton(symbol: "doc.on.doc", help: "Copy image (⌘C)") { model.copyToClipboard() }
+                CopyButton(model: model)
                 IconButton(symbol: "square.and.arrow.down", help: "Save as… (⌘S)") { model.save() }
             }
-            .padding(.horizontal, 4)
-            .glassEffect(.regular, in: .capsule)
+            .padding(3)
+            .tray()
         }
         .padding(.horizontal, 14)
-        .frame(height: 60)
+        .frame(height: 72)
     }
 }
 
-/// Small symbol-only button used throughout the chrome.
+/// Small symbol-only key used throughout the chrome. The symbol hops when clicked.
 struct IconButton: View {
     let symbol: String
     let help: String
     var active = false
     let action: () -> Void
+    @ObservedObject private var theme = Theme.shared
     @Environment(\.isEnabled) private var isEnabled
+    @State private var taps = 0
+    @State private var hovering = false
 
     var body: some View {
-        Button(action: action) {
+        Button {
+            taps += 1
+            action()
+        } label: {
             Image(systemName: symbol)
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(active ? brand : Color.primary.opacity(isEnabled ? 0.9 : 0.3))
-                .frame(width: 32, height: 30)
+                .font(.system(size: Chrome.keyIcon, weight: .bold))
+                .symbolEffect(.bounce, value: taps)
+                .symbolEffect(.wiggle, value: hovering && isEnabled)
+                .foregroundStyle(active ? Chrome.brandInk : Color.primary.opacity(isEnabled ? 0.9 : 0.28))
+                .frame(width: Chrome.keySize.width, height: Chrome.keySize.height)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(KeyStyle(active: active))
+        .onHover { hovering = $0 }
         .help(help)
+    }
+}
+
+/// Copies the picture and turns into a tick for a moment to say so.
+private struct CopyButton: View {
+    let model: EditorModel
+    @State private var copied = false
+    @State private var revert: Task<Void, Never>?
+
+    var body: some View {
+        Button {
+            guard model.copyToClipboard() else {
+                NSSound.beep()
+                return
+            }
+            copied = true
+            revert?.cancel()
+            revert = Task {
+                try? await Task.sleep(for: .seconds(1.2))
+                if !Task.isCancelled { copied = false }
+            }
+        } label: {
+            Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                .font(.system(size: Chrome.keyIcon, weight: .bold))
+                .contentTransition(.symbolEffect(.replace))
+                .foregroundStyle(copied ? Chrome.confirm : Color.primary.opacity(0.9))
+                .frame(width: Chrome.keySize.width, height: Chrome.keySize.height)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(KeyStyle())
+        .help("Copy image (⌘C)")
+    }
+}
+
+/// Opens a small panel of delays for a timed capture.
+private struct TimerButton: View {
+    let start: (Int) -> Void
+    @State private var open = false
+
+    var body: some View {
+        IconButton(symbol: "timer", help: "Timed capture", active: open) { open.toggle() }
+            .popover(isPresented: $open, arrowEdge: .bottom) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("CAPTURE IN")
+                        .font(.system(size: 11, weight: .heavy))
+                        .tracking(0.9)
+                        .foregroundStyle(.secondary)
+                    HStack(spacing: 6) {
+                        ForEach(Prefs.timerChoices, id: \.self) { seconds in
+                            Button {
+                                open = false
+                                start(seconds)
+                            } label: {
+                                Text(verbatim: "\(seconds) s").monospacedDigit()
+                            }
+                            .buttonStyle(BlockStyle(height: 36, fontSize: 14))
+                        }
+                    }
+                }
+                .padding(12)
+            }
     }
 }
 
@@ -195,65 +248,68 @@ struct ToolPalette: View {
     @ObservedObject var model: EditorModel
 
     var body: some View {
-        VStack(spacing: 3) {
-            ForEach(Tool.allCases) { tool in
-                let selected = model.tool == tool
-                Button { model.tool = tool } label: {
-                    Image(systemName: tool.symbol)
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(selected ? Color.white : Color.primary.opacity(0.8))
-                        .frame(width: 36, height: 32)
-                        .background(selected ? brand : Color.clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help("\(tool.label) (\(tool.key.uppercased()))")
+        VStack(spacing: 0) {
+            GlideSwitch(items: Tool.allCases, selection: model.tool, axis: .vertical, spacing: 3,
+                        help: { "\($0.label) (\($0.key.uppercased()))" },
+                        select: { model.tool = $0 }) { tool, chosen, arrivals in
+                Image(systemName: tool.symbol)
+                    .font(.system(size: 18, weight: .bold))
+                    .symbolEffect(.bounce, value: arrivals)
+                    .foregroundStyle(chosen ? Chrome.onBrand : Color.primary.opacity(0.75))
+                    .frame(width: 46, height: 40)
             }
 
-            Divider().frame(width: 26).padding(.vertical, 5)
+            divider
 
-            LazyVGrid(columns: [GridItem(.fixed(15), spacing: 6), GridItem(.fixed(15))], spacing: 6) {
+            LazyVGrid(columns: [GridItem(.fixed(18), spacing: 8), GridItem(.fixed(18))], spacing: 8) {
                 ForEach(RGBA.palette, id: \.self) { swatch in
+                    let chosen = model.color == swatch
                     Button { model.color = swatch } label: {
-                        Circle()
+                        Chrome.shape(5.5)
                             .fill(Color(nsColor: swatch.nsColor))
-                            .frame(width: 15, height: 15)
-                            .overlay(Circle().strokeBorder(Color.white.opacity(0.35), lineWidth: 0.5))
-                            .overlay(Circle().strokeBorder(Color.white, lineWidth: 1.5).padding(-3)
-                                .opacity(model.color == swatch ? 1 : 0))
+                            .frame(width: 18, height: 18)
+                            .overlay(Chrome.shape(5.5).strokeBorder(Color.white.opacity(0.35), lineWidth: 0.5))
+                            .overlay(Chrome.shape(8).strokeBorder(Color.white, lineWidth: 1.5).padding(-3)
+                                .opacity(chosen ? 1 : 0)
+                                .scaleEffect(chosen ? 1 : 0.7))
+                            .animation(Chrome.pressUp, value: chosen)
+                            .contentShape(Rectangle().inset(by: -3))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressStyle(scale: 0.72, hoverScale: 1.3, radius: 5.5))
                 }
             }
             .padding(.vertical, 3)
 
-            Divider().frame(width: 26).padding(.vertical, 5)
+            divider
 
-            HStack(spacing: 2) {
-                ForEach(Array(Prefs.lineWidths.enumerated()), id: \.offset) { index, width in
-                    let selected = abs(Double(model.lineWidth) - width) < 0.01
-                    Button { model.lineWidth = CGFloat(width) } label: {
-                        Circle()
-                            .fill(selected ? Color(nsColor: model.color.nsColor) : Color.primary.opacity(0.45))
-                            .frame(width: CGFloat(4 + index * 3), height: CGFloat(4 + index * 3))
-                            .frame(width: 13, height: 22)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .help(["Thin", "Medium", "Thick"][index])
-                }
+            GlideSwitch(items: Array(Prefs.lineWidths.indices), selection: widthIndex, axis: .vertical, spacing: 1, neutral: true, radius: 6,
+                        help: { ["Thin", "Medium", "Thick"][min($0, 2)] },
+                        select: { model.lineWidth = CGFloat(Prefs.lineWidths[$0]) }) { index, chosen, _ in
+                Chrome.shape(1.5)
+                    .fill(Color.primary.opacity(chosen ? 1 : 0.45))
+                    .frame(width: 24, height: CGFloat(2 + index * 2))
+                    .frame(width: 46, height: 22)
             }
         }
-        .padding(7)
-        .frame(width: 52)
-        .glassEffect(.regular, in: .rect(cornerRadius: 18))
+        .padding(8)
+        .frame(width: 62)
+        .tray(radius: 17)
         .fixedSize()
+    }
+
+    private var widthIndex: Int? {
+        Prefs.lineWidths.firstIndex { abs(Double(model.lineWidth) - $0) < 0.01 }
+    }
+
+    private var divider: some View {
+        Rectangle().fill(Color.white.opacity(0.1)).frame(width: 32, height: 1).padding(.vertical, 9)
     }
 }
 
 struct HistoryStrip: View {
     @ObservedObject var model: EditorModel
     @ObservedObject var store: CaptureStore
+    @ObservedObject private var theme = Theme.shared
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -263,12 +319,14 @@ struct HistoryStrip: View {
                     Button { model.open(item) } label: {
                         thumbnail(item)
                             .frame(width: 76, height: 48)
-                            .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                .strokeBorder(selected ? brand : Color.white.opacity(0.14), lineWidth: selected ? 2 : 1))
+                            .clipShape(Chrome.shape(8))
+                            .overlay(Chrome.shape(8)
+                                .strokeBorder(selected ? Chrome.brand : Color.white.opacity(0.14), lineWidth: selected ? 2 : 1))
+                            .shadow(color: Chrome.brand.opacity(selected ? 0.45 : 0), radius: 7, y: 2)
                             .opacity(selected ? 1 : 0.7)
+                            .animation(.easeOut(duration: 0.18), value: selected)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressStyle(scale: 0.92, hoverScale: 1.1, radius: 8))
                     .help(item.name)
                     .contextMenu {
                         Button("Delete", role: .destructive) { model.delete(item.id) }
@@ -276,8 +334,9 @@ struct HistoryStrip: View {
                 }
             }
             .padding(.horizontal, 16)
+            .padding(.vertical, 8)
         }
-        .frame(height: 60)
+        .frame(height: 64)
     }
 
     @ViewBuilder
@@ -291,11 +350,18 @@ struct HistoryStrip: View {
 }
 
 /// The handle you drag into another app to attach the finished picture.
-struct DragPill: View {
+/// It lifts under the pointer and sinks while held.
+struct DragTile: View {
     @ObservedObject var model: EditorModel
     @ObservedObject var store: CaptureStore
+    @ObservedObject private var theme = Theme.shared
+    @State private var hovering = false
+    @State private var held = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let shape = Chrome.shape(Chrome.trayRadius)
+
         HStack(spacing: 9) {
             Group {
                 if let id = model.meta?.id, let image = store.thumbnail(for: id) {
@@ -304,28 +370,41 @@ struct DragPill: View {
                     Color.white.opacity(0.1)
                 }
             }
-            .frame(width: 34, height: 24)
-            .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+            .frame(width: 44, height: 32)
+            .clipShape(Chrome.shape(6))
+            .overlay(Chrome.shape(6).strokeBorder(Color.white.opacity(0.25), lineWidth: 0.5))
 
             VStack(alignment: .leading, spacing: 0) {
                 Text("Drag me")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: 14, weight: .heavy))
+                    .tracking(-0.2)
                 Text(model.fileName)
-                    .font(.system(size: 10))
+                    .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                    .frame(maxWidth: 150, alignment: .leading)
+                    .frame(maxWidth: 130, alignment: .leading)
             }
-            Image(systemName: "hand.draw")
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(.secondary)
+            Image(systemName: "hand.draw.fill")
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(hovering ? Chrome.brandInk : Color.primary.opacity(0.55))
+                .symbolEffect(.wiggle, value: hovering)
         }
         .padding(.leading, 8)
-        .padding(.trailing, 12)
-        .frame(height: 40)
-        .glassEffect(.regular.tint(brand.opacity(0.35)).interactive(), in: .capsule)
-        .overlay(DragSourceRepresentable(model: model))
+        .padding(.trailing, 14)
+        .frame(height: 48)
+        .background {
+            shape.fill(Chrome.surface)
+                .overlay(shape.fill(LinearGradient(colors: [Chrome.brand.opacity(hovering ? 0.42 : 0.3), Chrome.brand.opacity(0.12)],
+                                                   startPoint: .top, endPoint: .bottom)))
+                .shadow(color: Chrome.brand.opacity(hovering ? 0.7 : 0.35), radius: hovering ? 16 : 9, y: 3)
+        }
+        .overlay(shape.strokeBorder(Chrome.brandInk.opacity(hovering ? 0.95 : 0.6), lineWidth: 1))
+        .scaleEffect(reduceMotion ? 1 : held ? 0.94 : 1)
+        .animation(held ? Chrome.pressDown : Chrome.pressUp, value: held)
+        .animation(Chrome.pressUp, value: hovering)
+        .overlay(DragSourceRepresentable(model: model, hovering: $hovering, held: $held))
+        .tvHover(scale: 1.08, tilt: 9, radius: Chrome.trayRadius, glow: Chrome.brand, forced: hovering)
         .help("Drag into any app or folder to drop it there as \(model.format.label)")
     }
 }
@@ -344,15 +423,28 @@ struct CanvasRepresentable: NSViewRepresentable {
 
 struct DragSourceRepresentable: NSViewRepresentable {
     let model: EditorModel
+    @Binding var hovering: Bool
+    @Binding var held: Bool
 
-    func makeNSView(context: Context) -> DragSourceView { DragSourceView(model: model) }
-    func updateNSView(_ nsView: DragSourceView, context: Context) {}
+    func makeNSView(context: Context) -> DragSourceView {
+        let view = DragSourceView(model: model)
+        updateNSView(view, context: context)
+        return view
+    }
+
+    func updateNSView(_ nsView: DragSourceView, context: Context) {
+        nsView.onHover = { hovering = $0 }
+        nsView.onHold = { held = $0 }
+    }
 }
 
 /// Invisible AppKit view that starts a real file drag.
 final class DragSourceView: NSView, NSDraggingSource {
     private let model: EditorModel
     private var pressEvent: NSEvent?
+    /// Tell the SwiftUI tile underneath what the pointer is doing, since this view takes its events.
+    var onHover: (Bool) -> Void = { _ in }
+    var onHold: (Bool) -> Void = { _ in }
 
     init(model: EditorModel) {
         self.model = model
@@ -367,14 +459,23 @@ final class DragSourceView: NSView, NSDraggingSource {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
 
-    override func mouseEntered(with event: NSEvent) { model.prepareExport() }
-
-    override func mouseDown(with event: NSEvent) {
-        pressEvent = event
+    override func mouseEntered(with event: NSEvent) {
+        onHover(true)
         model.prepareExport()
     }
 
-    override func mouseUp(with event: NSEvent) { pressEvent = nil }
+    override func mouseExited(with event: NSEvent) { onHover(false) }
+
+    override func mouseDown(with event: NSEvent) {
+        pressEvent = event
+        onHold(true)
+        model.prepareExport()
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        pressEvent = nil
+        onHold(false)
+    }
 
     override func mouseDragged(with event: NSEvent) {
         guard let press = pressEvent else { return }
@@ -384,6 +485,7 @@ final class DragSourceView: NSView, NSDraggingSource {
 
         guard let url = model.exportToTempFile() else {
             NSSound.beep()
+            onHold(false)
             return
         }
         let item = NSDraggingItem(pasteboardWriter: url as NSURL)
@@ -409,5 +511,11 @@ final class DragSourceView: NSView, NSDraggingSource {
 
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
         .copy
+    }
+
+    // A drag swallows the mouse-up, so let go of the tile here instead.
+    func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        onHold(false)
+        if let window, !bounds.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil)) { onHover(false) }
     }
 }
