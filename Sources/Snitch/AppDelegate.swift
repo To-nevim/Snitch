@@ -128,7 +128,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         menu.addItem(menuItem("Capture Area", #selector(captureAction), combo: prefs.captureHotKey))
         menu.addItem(menuItem("Timed Capture (\(prefs.timerSeconds)s)", #selector(timedCaptureAction), combo: prefs.timedHotKey))
         menu.addItem(.separator())
-        let last = menuItem("Show Last Capture", #selector(showLastCaptureAction))
+        let last = menuItem("Open Snitch", #selector(showLastCaptureAction))
         last.isEnabled = !store.items.isEmpty
         menu.addItem(last)
         menu.addItem(.separator())
@@ -273,7 +273,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         let scale = max(1, (CGFloat(image.width) / max(pointWidth, 1) * 2).rounded() / 2)
         let meta = store.add(image: image, scale: scale)
         if prefs.autoCopy { EditorModel.copy(image, scale: scale) }
-        showEditor(meta: meta, image: image)
+        if prefs.openEditorAfterCapture { showEditor(meta: meta, image: image) }
     }
 
     private static let shutter: NSSound? = {
@@ -295,21 +295,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
                 // Let the window finish closing before letting go of it.
                 DispatchQueue.main.async {
                     self?.editor = nil
-                    self?.updateDockPresence()
                 }
             }
             editor = controller
         }
-        NSApp.setActivationPolicy(.regular)
         editor?.show(meta: meta, image: image)
         NSApp.activate(ignoringOtherApps: true)
     }
 
     private func showLastCapture() {
-        if let editor, editor.window.isVisible {
-            NSApp.activate(ignoringOtherApps: true)
-            editor.window.makeKeyAndOrderFront(nil)
-        } else if let last = store.items.first, let image = store.image(for: last.id) {
+        if let last = store.items.first, let image = store.image(for: last.id) {
+            if let editor, editor.model.meta?.id == last.id {
+                NSApp.activate(ignoringOtherApps: true)
+                editor.window.makeKeyAndOrderFront(nil)
+                return
+            }
             showEditor(meta: last, image: image)
         } else {
             showSettings()
@@ -338,7 +338,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             let y = max(area.minY, min(center.midY - window.frame.height / 2, area.maxY - window.frame.height))
             window.setFrameOrigin(CGPoint(x: x, y: y))
         }
-        NSApp.setActivationPolicy(.regular)
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
@@ -347,13 +346,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         guard (notification.object as? NSWindow) === settingsWindow else { return }
         DispatchQueue.main.async { [weak self] in
             self?.settingsWindow = nil
-            self?.updateDockPresence()
         }
-    }
-
-    /// Snitch only sits in the Dock while one of its windows is open.
-    private func updateDockPresence() {
-        if editor == nil, settingsWindow == nil { NSApp.setActivationPolicy(.accessory) }
     }
 
     // MARK: Problems

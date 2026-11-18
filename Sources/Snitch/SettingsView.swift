@@ -25,6 +25,8 @@ struct SettingsView: View {
             }
 
             Section("After a capture") {
+                Toggle("Open editor after capture", isOn: $prefs.openEditorAfterCapture)
+                    .help("When off, new screenshots stay in recent captures. Open them with Open Snitch in the menu bar.")
                 Toggle("Copy to clipboard", isOn: $prefs.autoCopy)
                 Toggle("Play sound", isOn: $prefs.playSound)
                 Picker("Default format", selection: $prefs.format) {

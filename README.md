@@ -22,6 +22,8 @@ pick a format and drag it straight into another app.
 
 Press `⇧⌘5`, drag across the area you want, and release. The screenshot opens in the editor, where you can annotate it, copy it, save it, or drag it into another app. Press Escape to cancel selection.
 
+To capture quietly in the background, turn off **Open editor after capture** under **Settings… → After a capture**. Captures are kept in recent captures and copied to the clipboard when that option is enabled. Choose **Open Snitch** from the menu-bar icon to open the newest screenshot.
+
 Press `⇧⌘6` for a timed capture, or press **T** while selecting to cycle through the available delays. Open **Settings…** from the menu-bar icon to change shortcuts, colours, and other preferences. If a shortcut is already used by another app, choose a different shortcut in Settings.
 
 While dragging out an area, middle-click to start a timed capture. Snitch uses the delay set in Settings, or the one already chosen for a timed capture. Hold the area still for three seconds during a regular capture to see the shortcut next to your selection. Drag a corner handle during the countdown to adjust the capture area. The timer pauses until you release the handle.
@@ -36,7 +38,7 @@ To crop a screenshot in the editor, press **C**, drag an edge or corner inwards,
 - **Timed capture** of the selected area (default `⇧⌘6`, or press `T` while
   selecting to cycle off / 3 / 5 / 10 seconds). The area stays outlined during
   the countdown and you can keep using the screen underneath.
-- **Editor** that opens after every capture:
+- **Editor** that can open automatically after each capture:
   arrow, freehand, rectangle, circle, text, pixelate and crop; eight colours
   and three stroke sizes; select, move, restyle and delete; undo and redo.
 - **Rename** the capture and choose **PNG, JPG, HEIC or TIFF** in the bottom bar.
@@ -46,8 +48,8 @@ To crop a screenshot in the editor, press **C**, drag an edge or corner inwards,
 - **Recent captures** strip, shown with the stack button in the top bar. Captures are temporary: they live in
   `~/Library/Caches/com.tonevim.Snitch` and are pruned automatically.
 
-Snitch has no Dock icon while idle and does no background work; it only wakes
-up when you press the shortcut.
+Snitch lives in the menu bar and stays out of the Dock, including while its
+editor or Settings window is open.
 
 ### Editor keys
 

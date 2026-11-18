@@ -12,6 +12,7 @@ final class Prefs: ObservableObject {
     @Published var timerSeconds: Int { didSet { defaults.set(timerSeconds, forKey: "timerSeconds") } }
     @Published var format: ExportFormat { didSet { defaults.set(format.rawValue, forKey: "format") } }
     @Published var autoCopy: Bool { didSet { defaults.set(autoCopy, forKey: "autoCopy") } }
+    @Published var openEditorAfterCapture: Bool { didSet { defaults.set(openEditorAfterCapture, forKey: "openEditorAfterCapture") } }
     @Published var playSound: Bool { didSet { defaults.set(playSound, forKey: "playSound") } }
     @Published var historyLimit: Int { didSet { defaults.set(historyLimit, forKey: "historyLimit") } }
     @Published var colorIndex: Int { didSet { defaults.set(colorIndex, forKey: "colorIndex") } }
@@ -33,13 +34,15 @@ final class Prefs: ObservableObject {
     private init() {
         defaults.register(defaults: [
             "timerSeconds": 5, "format": ExportFormat.png.rawValue, "autoCopy": true,
-            "playSound": true, "historyLimit": 20, "colorIndex": 0, "lineWidth": 5.0,
+            "playSound": true, "openEditorAfterCapture": true,
+            "historyLimit": 20, "colorIndex": 0, "lineWidth": 5.0,
         ])
         captureHotKey = Self.loadCombo(defaults, key: "captureHotKey", fallback: .defaultCapture)
         timedHotKey = Self.loadCombo(defaults, key: "timedHotKey", fallback: .defaultTimed)
         timerSeconds = defaults.integer(forKey: "timerSeconds")
         format = ExportFormat(rawValue: defaults.string(forKey: "format") ?? "") ?? .png
         autoCopy = defaults.bool(forKey: "autoCopy")
+        openEditorAfterCapture = defaults.bool(forKey: "openEditorAfterCapture")
         playSound = defaults.bool(forKey: "playSound")
         historyLimit = defaults.integer(forKey: "historyLimit")
         colorIndex = min(max(defaults.integer(forKey: "colorIndex"), 0), RGBA.palette.count - 1)
