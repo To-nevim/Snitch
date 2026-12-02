@@ -7,6 +7,10 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     private let model: EditorModel
     private var subscription: AnyCancellable?
     private let pixelCache = PixelateCache()
+    private var zoomFactor: CGFloat = 1
+    private var viewOffset = CGPoint.zero
+    private var panPoint: CGPoint?
+    private var lastVisible: CGRect?
 
     /// Annotation being drawn right now.
     private var draft: Annotation?
@@ -53,6 +57,8 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         subscription = model.objectWillChange.sink { [weak self] _ in
             DispatchQueue.main.async {
                 guard let self else { return }
+                let visible = self.model.tool == .crop ? self.model.fullRect : (self.model.state.crop ?? self.model.fullRect)
+                if self.lastVisible != visible { self.resetZoom() }
                 self.needsDisplay = true
                 self.window?.invalidateCursorRects(for: self)
             }
@@ -75,6 +81,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         moving = nil
         hiddenID = nil
         cropDrag = nil
+        resetZoom()
         needsDisplay = true
     }
 
@@ -108,10 +115,89 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         guard visible.width > 0, visible.height > 0 else { return nil }
         let padding: CGFloat = 24
         let available = CGSize(width: max(bounds.width - padding * 2, 20), height: max(bounds.height - padding * 2, 20))
-        let zoom = min(available.width / visible.width, available.height / visible.height, 1 / model.scale)
+        let zoom = min(available.width / visible.width, available.height / visible.height, 1 / model.scale) * zoomFactor
         let size = CGSize(width: visible.width * zoom, height: visible.height * zoom)
-        let origin = CGPoint(x: ((bounds.width - size.width) / 2).rounded(), y: ((bounds.height - size.height) / 2).rounded())
+        let centered = CGPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2)
+        let origin = CGPoint(
+            x: size.width <= available.width ? centered.x : min(24, max(bounds.width - 24 - size.width, centered.x + viewOffset.x)),
+            y: size.height <= available.height ? centered.y : min(24, max(bounds.height - 24 - size.height, centered.y + viewOffset.y))
+        )
         return Layout(visible: visible, zoom: zoom, origin: origin)
+    }
+
+    private func resetZoom() {
+        zoomFactor = 1
+        viewOffset = .zero
+        panPoint = nil
+        lastVisible = model.tool == .crop ? model.fullRect : (model.state.crop ?? model.fullRect)
+    }
+
+    private var canNavigate: Bool { draft == nil && moving == nil && cropDrag == nil }
+
+    private func zoom(by multiplier: CGFloat, at point: CGPoint) {
+        guard canNavigate, multiplier.isFinite, multiplier > 0, let before = layout else { return }
+        endTextEditing()
+        let imagePoint = before.toImage(point)
+        let next = min(max(zoomFactor * multiplier, 0.1), 16)
+        guard next != zoomFactor else { return }
+        zoomFactor = next
+        guard let after = layout else { return }
+        let centeredX = (bounds.width - after.drawRect.width) / 2
+        let centeredY = (bounds.height - after.drawRect.height) / 2
+        viewOffset = CGPoint(x: point.x - (imagePoint.x - after.visible.minX) * after.zoom - centeredX,
+                             y: point.y - (imagePoint.y - after.visible.minY) * after.zoom - centeredY)
+        viewportChanged()
+    }
+
+    private func viewportChanged() {
+        // Keep the stored offset consistent when an image edge reaches the viewport.
+        if let layout {
+            viewOffset = CGPoint(x: layout.origin.x - (bounds.width - layout.drawRect.width) / 2,
+                                 y: layout.origin.y - (bounds.height - layout.drawRect.height) / 2)
+        }
+        needsDisplay = true
+        window?.invalidateCursorRects(for: self)
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        guard canNavigate else { return }
+        if event.modifierFlags.contains(.option) {
+            guard layout != nil else { return }
+            endTextEditing()
+            let speed: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 16
+            viewOffset.x += event.scrollingDeltaX * speed
+            viewOffset.y += event.scrollingDeltaY * speed
+            viewportChanged()
+        } else {
+            let direction: CGFloat = event.isDirectionInvertedFromDevice ? -1 : 1
+            let sensitivity: CGFloat = event.hasPreciseScrollingDeltas ? 0.008 : 0.12
+            let exponent = min(max(event.scrollingDeltaY * direction * sensitivity, -1), 1)
+            zoom(by: exp(exponent), at: convert(event.locationInWindow, from: nil))
+        }
+    }
+
+    override func magnify(with event: NSEvent) {
+        zoom(by: max(0.01, 1 + event.magnification), at: convert(event.locationInWindow, from: nil))
+    }
+
+    override func otherMouseDown(with event: NSEvent) {
+        guard event.buttonNumber == 2, canNavigate else { return super.otherMouseDown(with: event) }
+        endTextEditing()
+        panPoint = convert(event.locationInWindow, from: nil)
+    }
+
+    override func otherMouseDragged(with event: NSEvent) {
+        guard event.buttonNumber == 2, let previous = panPoint else { return super.otherMouseDragged(with: event) }
+        let point = convert(event.locationInWindow, from: nil)
+        viewOffset.x += point.x - previous.x
+        viewOffset.y += point.y - previous.y
+        panPoint = point
+        viewportChanged()
+    }
+
+    override func otherMouseUp(with event: NSEvent) {
+        guard event.buttonNumber == 2 else { return super.otherMouseUp(with: event) }
+        panPoint = nil
     }
 
     // MARK: Drawing
@@ -126,10 +212,15 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         ctx.fill(frame)
         ctx.restoreGState()
 
-        if let base = baseImage(image: image, layout: layout) {
+        // Rasterize only the on-screen pixels, even at high magnification.
+        let viewport = frame.intersection(bounds)
+        let visible = CGRect(origin: layout.toImage(viewport.origin),
+                             size: CGSize(width: viewport.width / layout.zoom, height: viewport.height / layout.zoom))
+        let renderLayout = Layout(visible: visible, zoom: layout.zoom, origin: viewport.origin)
+        if let base = baseImage(image: image, layout: renderLayout) {
             ctx.saveGState()
             ctx.interpolationQuality = .high
-            Renderer.drawFlipped(base, in: frame, ctx: ctx)
+            Renderer.drawFlipped(base, in: viewport, ctx: ctx)
             ctx.restoreGState()
         }
 
@@ -394,6 +485,13 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     // MARK: Keyboard
 
     override func keyDown(with event: NSEvent) {
+        if event.modifierFlags.intersection([.command, .control, .option]) == .command,
+           event.charactersIgnoringModifiers == "0", canNavigate {
+            endTextEditing()
+            resetZoom()
+            viewportChanged()
+            return
+        }
         let modifiers = event.modifierFlags.intersection([.command, .control, .option])
         guard modifiers.isEmpty else { return super.keyDown(with: event) }
 
