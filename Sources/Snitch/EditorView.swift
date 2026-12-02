@@ -24,6 +24,7 @@ struct EditorView: View {
                     cropBar
                     CanvasRepresentable(model: model)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .clipped()
                 }
             }
             if model.showHistory && store.items.count > 1 {

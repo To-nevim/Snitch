@@ -54,6 +54,9 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     init(model: EditorModel) {
         self.model = model
         super.init(frame: .zero)
+        clipsToBounds = true
+        wantsLayer = true
+        layer?.masksToBounds = true
         subscription = model.objectWillChange.sink { [weak self] _ in
             DispatchQueue.main.async {
                 guard let self else { return }
@@ -203,7 +206,14 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     // MARK: Drawing
 
     override func draw(_ dirtyRect: NSRect) {
-        guard let ctx = NSGraphicsContext.current?.cgContext, let image = model.image, let layout else { return }
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        ctx.saveGState()
+        defer { ctx.restoreGState() }
+        ctx.clip(to: bounds)
+        // Clear the previous zoomed frame, including areas now outside the image.
+        ctx.setFillColor(Chrome.background.cgColor)
+        ctx.fill(bounds)
+        guard let image = model.image, let layout else { return }
         let frame = layout.drawRect
 
         ctx.saveGState()
@@ -214,6 +224,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
 
         // Rasterize only the on-screen pixels, even at high magnification.
         let viewport = frame.intersection(bounds)
+        guard !viewport.isNull, !viewport.isEmpty else { return }
         let visible = CGRect(origin: layout.toImage(viewport.origin),
                              size: CGSize(width: viewport.width / layout.zoom, height: viewport.height / layout.zoom))
         let renderLayout = Layout(visible: visible, zoom: layout.zoom, origin: viewport.origin)
