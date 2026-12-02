@@ -30,7 +30,7 @@ While dragging out an area, middle-click to start a timed capture. Snitch uses t
 
 To crop a screenshot in the editor, press **C**, drag an edge or corner inwards, then press **Return** or click **Apply**.
 
-Scroll over the screenshot with your mouse wheel or two fingers on the trackpad to zoom in and out. Trackpad pinch gestures also zoom. Zoom follows the pointer. To move around a magnified screenshot, hold **Option** while scrolling or drag with the middle mouse button. Press **⌘0** to fit the image back into the editor.
+Scroll forward over the screenshot to zoom in, or back toward you to zoom out, using your mouse wheel or two fingers on the trackpad. Trackpad pinch gestures also zoom. Zoom follows the pointer. To move around a magnified screenshot, hold **Option** while scrolling or drag with the middle mouse button. Press **⌘0** to fit the image back into the editor.
 
 ## What it does
 

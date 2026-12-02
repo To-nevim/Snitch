@@ -169,7 +169,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             viewOffset.y += event.scrollingDeltaY * speed
             viewportChanged()
         } else {
-            let direction: CGFloat = event.isDirectionInvertedFromDevice ? -1 : 1
+            let direction: CGFloat = event.isDirectionInvertedFromDevice ? 1 : -1
             let sensitivity: CGFloat = event.hasPreciseScrollingDeltas ? 0.008 : 0.12
             let exponent = min(max(event.scrollingDeltaY * direction * sensitivity, -1), 1)
             zoom(by: exp(exponent), at: convert(event.locationInWindow, from: nil))
