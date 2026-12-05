@@ -28,7 +28,10 @@ struct SettingsView: View {
                 Toggle("Open editor after capture", isOn: $prefs.openEditorAfterCapture)
                     .help("When off, new screenshots stay in recent captures. Open them with Open Snitch in the menu bar.")
                 Toggle("Copy to clipboard", isOn: $prefs.autoCopy)
-                Toggle("Play sound", isOn: $prefs.playSound)
+                Toggle("Mute screenshot sound", isOn: Binding(
+                    get: { !prefs.playSound },
+                    set: { prefs.playSound = !$0 }
+                ))
                 Picker("Default format", selection: $prefs.format) {
                     ForEach(ExportFormat.allCases) { Text($0.label).tag($0) }
                 }

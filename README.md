@@ -24,6 +24,8 @@ Press `⇧⌘5`, drag across the area you want, and release. The screenshot open
 
 To capture quietly in the background, turn off **Open editor after capture** under **Settings… → After a capture**. Captures are kept in recent captures and copied to the clipboard when that option is enabled. Choose **Open Snitch** from the menu-bar icon to open the newest screenshot.
 
+To silence the shutter sound, turn on **Mute screenshot sound** under **Settings… → After a capture**. This choice is remembered when Snitch restarts.
+
 Press `⇧⌘6` for a timed capture, or press **T** while selecting to cycle through the available delays. Open **Settings…** from the menu-bar icon to change shortcuts, colours, and other preferences. If a shortcut is already used by another app, choose a different shortcut in Settings.
 
 While dragging out an area, middle-click to start a timed capture. Snitch uses the delay set in Settings, or the one already chosen for a timed capture. Hold the area still for three seconds during a regular capture to see the shortcut next to your selection. Drag a corner handle during the countdown to adjust the capture area. The timer pauses until you release the handle.
